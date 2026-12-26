@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#02060b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<title>J.A.R.V.I.S.</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Rajdhani:wght@500;600&display=swap" rel="stylesheet">
+<style>
+ :root{--c:#4fd8ff;--dim:#1b5c78;--alerta:#ffae3d}
+ *{box-sizing:border-box}
+ body{margin:0;background:radial-gradient(ellipse at 50% 15%,rgba(20,90,130,.45),transparent 60%),#02060b;
+      color:#cdefff;font-family:'Rajdhani',system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+ header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 0}
+ h1{margin:0;letter-spacing:7px;font:800 20px 'Orbitron',sans-serif;color:var(--c);text-shadow:0 0 12px var(--c)}
+ .ic{background:none;border:1px solid var(--dim);color:var(--c);font-size:20px;width:44px;height:44px}
+ #reactor{width:150px;height:150px;margin:2px auto 0;display:block;cursor:pointer}
+ #estado{text-align:center;font:600 11px 'Orbitron',sans-serif;letter-spacing:5px;color:var(--c);min-height:16px}
+ #chat{flex:1;overflow-y:auto;padding:10px 12px}
+ .m{max-width:88%;margin:8px 0;padding:10px 14px;line-height:1.4;font-size:17px;white-space:pre-wrap}
+ .tu{margin-left:auto;background:rgba(255,174,61,.12);border:1px solid rgba(255,174,61,.4);color:#ffe2b8}
+ .j{background:rgba(10,40,60,.6);border:1px solid var(--dim)}
+ .acc{display:inline-block;margin:4px 6px 0 0;padding:8px 12px;border:1px solid var(--c);color:var(--c);
+      text-decoration:none;font-size:15px;background:rgba(79,216,255,.1)}
+ .chip{font-size:13px;color:#6c97ad;margin:2px 0}
+ form{display:flex;gap:8px;padding:10px 12px 14px}
+ input,select{font-size:17px;padding:13px;border:1px solid var(--dim);background:#06121c;color:#e6f7ff;font-family:inherit;outline:none;width:100%}
+ input:focus{border-color:var(--c)}
+ form input{flex:1}
+ button{font-size:18px;border:1px solid var(--c);padding:0 16px;background:rgba(79,216,255,.15);color:var(--c);font-family:inherit;min-height:48px}
+ #mic{width:56px;font-size:22px}
+ #mic.on{border-color:#ff4d5e;color:#ff4d5e;background:rgba(255,77,94,.2);animation:lat 1s infinite}
+ @keyframes lat{50%{box-shadow:0 0 18px #ff4d5e}}
+ #ajustes{position:fixed;inset:0;background:rgba(2,6,11,.97);padding:20px;overflow-y:auto;display:none;z-index:5}
+ #ajustes.ver{display:block}
+ #ajustes h2{font:800 16px 'Orbitron',sans-serif;letter-spacing:4px;color:var(--c)}
+ #ajustes label{display:block;margin:16px 0 6px;color:#9fd3ea}
+ #ajustes p{color:#6c97ad;font-size:15px;line-height:1.4}
+ #ajustes a{color:var(--c)}
+ .fila{display:flex;gap:10px;margin-top:20px}
+ .fila button{flex:1}
+</style></head><body>
+<header><h1>J.A.R.V.I.S.</h1><span><button class="ic" id="bvoz" title="Voz">🔊</button> <button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
+<canvas id="reactor" title="Toque para callar"></canvas>
+<div id="estado">EN ESPERA</div>
+<div id="chat"></div>
+<form id="f">
+ <button type="button" id="mic" title="Hablar">🎤</button>
+ <input id="t" placeholder="Hable, señor..." autocomplete="off">
+ <button>➤</button>
+</form>
+
+<div id="ajustes">
+ <h2>AJUSTES</h2>
+ <label for="aclave">Clave de Gemini (gratis)</label>
+ <input id="aclave" type="password" placeholder="Pegue aquí su clave" autocomplete="off">
+ <p>Consígala gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
+  Se guarda solo en este teléfono y solo se envía a Google.</p>
+ <label for="aciudad">Ciudad (para el tiempo)</label>
+ <input id="aciudad" placeholder="Reus">
+ <label for="atrato">Cómo debe llamarle</label>
+ <input id="atrato" placeholder="señor">
+ <label for="apc">Dirección de JARVIS en el PC (opcional)</label>
+ <input id="apc" placeholder="http://100.x.x.x:8765/movil?k=...">
+ <p>Para saltar al JARVIS completo del PC (control del ordenador, música…) cuando esté encendido.</p>
+ <div class="fila"><button type="button" id="aguardar">Guardar</button><button type="button" id="acerrar">Cerrar</button></div>
+ <div class="fila"><button type="button" id="aborrar">Borrar conversación</button><button type="button" id="aolvidar">Borrar memoria</button></div>
+ <p id="amemoria"></p>
+</div>
+
+<script>
+{
+// ================== ajustes y almacenamiento ==================
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem("jv_" + k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem("jv_" + k, JSON.stringify(v)); }catch(e){} }
+};
+const $ = id => document.getElementById(id);
+const cfg = () => ({ clave: LS.get("clave", ""), ciudad: LS.get("ciudad", "Reus") || "Reus",
+                     trato: LS.get("trato", "señor") || "señor", pc: LS.get("pc", "") });
+let memoria = LS.get("memoria", []);
+let historial = LS.get("historial", []);      // conversación para Gemini
+let vista = LS.get("vista", []);              // burbujas visibles
+let vozOn = LS.get("voz", true);
+let estado = "reposo";
+
+// ================== interfaz ==================
+const chat = $("chat"), t = $("t");
+function pintar(txt, cls, enlaces){
+  const d = document.createElement("div"); d.className = "m " + cls; d.textContent = txt;
+  (enlaces || []).forEach(([texto, url]) => {
+    const a = document.createElement("a"); a.className = "acc"; a.href = url; a.target = "_blank"; a.rel = "noopener";
+    a.textContent = texto; d.appendChild(document.createElement("br")); d.appendChild(a);
+  });
+  chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+}
+function burbuja(txt, cls, enlaces){ pintar(txt, cls, enlaces); vista.push([txt, cls, enlaces || []]);
+  vista = vista.slice(-60); LS.set("vista", vista); }
+function chip(txt){ const d = document.createElement("div"); d.className = "chip"; d.textContent = "⚙ " + txt;
+  chat.appendChild(d); chat.scrollTop = chat.scrollHeight; }
+function ponerEstado(e){ estado = e; $("estado").textContent =
+  {reposo:"EN ESPERA", procesando:"PROCESANDO", escuchando:"ESCUCHANDO", hablando:"HABLANDO"}[e]; }
+vista.forEach(([a, b, c]) => pintar(a, b, c));
+$("bvoz").textContent = vozOn ? "🔊" : "🔇";
+
+// ================== voz ==================
+function vozEs(){ const vs = speechSynthesis.getVoices();
+  return vs.find(v => v.lang === "es-ES" && /male|hombre|pablo|alvaro|jorge/i.test(v.name))
+      || vs.find(v => v.lang === "es-ES") || vs.find(v => v.lang.startsWith("es")); }
+function hablar(txt){
+  if(!vozOn || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(txt); u.lang = "es-ES"; u.rate = 1.05; u.pitch = .9;
+  const v = vozEs(); if(v) u.voice = v;
+  u.onstart = () => ponerEstado("hablando"); u.onend = () => estado === "hablando" && ponerEstado("reposo");
+  speechSynthesis.speak(u);
+}
+function callar(){ try{ speechSynthesis.cancel(); }catch(e){} if(estado === "hablando") ponerEstado("reposo"); }
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const mic = $("mic");
+if(!SR) mic.hidden = true;
+mic.onclick = () => {
+  callar();
+  const r = new SR(); r.lang = "es-ES"; r.interimResults = true;
+  mic.classList.add("on"); ponerEstado("escuchando");
+  r.onresult = e => { const res = e.results[e.results.length - 1]; t.value = res[0].transcript;
+    if(res.isFinal) enviar(t.value); };
+  r.onerror = e => { if(e.error === "not-allowed") burbuja("Necesito permiso para usar el micrófono, " + cfg().trato + ".", "j"); };
+  r.onend = () => { mic.classList.remove("on"); if(estado === "escuchando") ponerEstado("reposo"); };
+  r.start();
+};
+
+// ================== herramientas (se ejecutan en el móvil) ==================
+const WMO = {0:"despejado",1:"casi despejado",2:"parcialmente nublado",3:"nublado",45:"niebla",48:"niebla helada",
+  51:"llovizna débil",53:"llovizna",55:"llovizna intensa",61:"lluvia débil",63:"lluvia",65:"lluvia fuerte",
+  71:"nieve débil",73:"nieve",75:"nieve fuerte",80:"chubascos",81:"chubascos fuertes",82:"chubascos violentos",
+  95:"tormenta",96:"tormenta con granizo",99:"tormenta fuerte con granizo"};
+let enlacesTurno = [];
+
+const HERRAMIENTAS = {
+  fecha_hora: {
+    d: "Devuelve la fecha y hora actuales del teléfono.", p: {},
+    f: () => new Date().toLocaleString("es-ES", {weekday:"long", day:"numeric", month:"long", year:"numeric", hour:"2-digit", minute:"2-digit"})
+  },
+  tiempo: {
+    d: "Tiempo actual y previsión de 3 días. Si no se indica ciudad usa la del usuario.",
+    p: {ciudad: {type:"string", description:"Ciudad; vacío para la del usuario"}},
+    f: async ({ciudad}) => {
+      const nombre = (ciudad || cfg().ciudad).trim();
+      const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=${encodeURIComponent(nombre)}`)).json();
+      if(!g.results?.length) return {error: "No encuentro la ciudad " + nombre};
+      const {latitude, longitude, name} = g.results[0];
+      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+        "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m" +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=4&timezone=auto")).json();
+      const c = w.current, dd = w.daily;
+      return {ciudad: name, temperatura: Math.round(c.temperature_2m), sensacion: Math.round(c.apparent_temperature),
+        humedad: c.relative_humidity_2m, viento_kmh: Math.round(c.wind_speed_10m), estado: WMO[c.weather_code] || "variable",
+        proximos_dias: dd.time.slice(1).map((d, i) => ({dia: d, max: Math.round(dd.temperature_2m_max[i+1]),
+          min: Math.round(dd.temperature_2m_min[i+1]), lluvia_pct: dd.precipitation_probability_max[i+1],
+          estado: WMO[dd.weather_code[i+1]] || "variable"}))};
+    }
+  },
+  buscar_web: {
+    d: "Busca información en Wikipedia y prepara un botón para buscar en Google. Úsala para datos que no sepas con seguridad. " +
+       "Para noticias de última hora, resultados o precios del momento, di que no puedes verificarlo en vivo y que toque el botón.",
+    p: {consulta: {type:"string", description:"Qué buscar"}},
+    f: async ({consulta}) => {
+      enlacesTurno.push(["🔎 Google: " + consulta, "https://www.google.com/search?q=" + encodeURIComponent(consulta)]);
+      const w = "https://es.wikipedia.org/w/api.php?format=json&origin=*&action=query&generator=search&gsrlimit=3" +
+                "&prop=extracts&exintro=1&explaintext=1&exchars=700&gsrsearch=" + encodeURIComponent(consulta);
+      try{
+        const paginas = Object.values((await (await fetch(w)).json()).query?.pages || {});
+        if(!paginas.length) return "Nada en Wikipedia. Botón de Google preparado.";
+        return {wikipedia: paginas.sort((a, b) => a.index - b.index).map(p => ({titulo: p.title, resumen: p.extract})),
+                nota: "Botón de búsqueda en Google preparado para el usuario."};
+      }catch(e){ return "Wikipedia no responde. Botón de Google preparado."; }
+    }
+  },
+  recordar: {
+    d: "Guarda un dato personal del usuario para recordarlo en el futuro (gustos, nombres, planes).",
+    p: {dato: {type:"string", description:"El dato a recordar"}},
+    f: ({dato}) => { memoria.push(dato); memoria = memoria.slice(-100); LS.set("memoria", memoria); return "Guardado."; }
+  },
+  olvidar: {
+    d: "Borra de la memoria los datos que contengan el texto indicado.",
+    p: {texto: {type:"string", description:"Texto a buscar en la memoria"}},
+    f: ({texto}) => { const n = memoria.length; memoria = memoria.filter(m => !m.toLowerCase().includes(texto.toLowerCase()));
+      LS.set("memoria", memoria); return `Borrados ${n - memoria.length} datos.`; }
+  },
+  poner_musica: {
+    d: "Prepara un botón para poner música en Spotify o YouTube.",
+    p: {busqueda: {type:"string", description:"Canción, artista o estilo"},
+        plataforma: {type:"string", enum:["spotify","youtube"], description:"spotify por defecto"}},
+    f: ({busqueda, plataforma}) => {
+      const yt = plataforma === "youtube";
+      enlacesTurno.push([(yt ? "▶ YouTube: " : "▶ Spotify: ") + busqueda, yt
+        ? "https://www.youtube.com/results?search_query=" + encodeURIComponent(busqueda)
+        : "https://open.spotify.com/search/" + encodeURIComponent(busqueda)]);
+      return "Botón preparado; el usuario debe tocarlo para empezar.";
+    }
+  },
+  como_llegar: {
+    d: "Prepara un botón para abrir la navegación de Google Maps hacia un destino.",
+    p: {destino: {type:"string", description:"Dirección o lugar"}},
+    f: ({destino}) => { enlacesTurno.push(["🧭 Ir a " + destino,
+      "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(destino)]); return "Botón de navegación preparado."; }
+  },
+  abrir_web: {
+    d: "Prepara un botón para abrir una página web.",
+    p: {url: {type:"string", description:"Dirección completa, con https://"}, titulo: {type:"string", description:"Texto corto del botón"}},
+    f: ({url, titulo}) => { if(!/^https?:\/\//.test(url)) url = "https://" + url;
+      enlacesTurno.push(["🌐 " + (titulo || url), url]); return "Botón preparado."; }
+  }
+};
+const DECLARACIONES = Object.entries(HERRAMIENTAS).map(([name, h]) => ({
+  name, description: h.d,
+  parameters: {type: "object", properties: h.p, required: Object.keys(h.p).filter(k => k !== "ciudad" && k !== "plataforma" && k !== "titulo")}
+}));
+
+// ================== cerebro: Gemini (gratis) ==================
+const API = "https://generativelanguage.googleapis.com/v1beta/";
+let candidatos = LS.get("candidatos", null);
+
+class SinConexion extends Error {}
+
+async function elegirModelos(){
+  if(candidatos?.length) return;
+  const r = await fetch(API + "models?pageSize=200", {headers: {"x-goog-api-key": cfg().clave}});
+  if(r.status === 400 || r.status === 401 || r.status === 403) throw new SinConexion("Google ha rechazado la clave, " + cfg().trato + ". Revísela en ajustes.");
+  if(!r.ok) throw new SinConexion("No consigo hablar con Google ahora mismo.");
+  const nombres = (await r.json()).models
+    .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map(m => m.name.replace("models/", ""))
+    .filter(n => n.startsWith("gemini") && n.includes("flash") && !/image|tts|audio|live|embed|thinking|exp/.test(n));
+  const v = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+  candidatos = [...new Set(nombres)].sort((a, b) =>
+    v(b) - v(a) || (a.includes("preview") - b.includes("preview")) || (a.includes("lite") - b.includes("lite")) || a.length - b.length);
+  if(!candidatos.length) throw new SinConexion("No encuentro ningún modelo de Gemini disponible con esa clave.");
+  LS.set("candidatos", candidatos);
+}
+
+async function gemini(cuerpo){
+  await elegirModelos();
+  for(let intento = 0; intento < 12; intento++){
+    const modelo = candidatos[0];
+    let r;
+    const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 20000);
+    try{
+      r = await fetch(`${API}models/${modelo}:generateContent`, {method: "POST", signal: corte.signal,
+        headers: {"Content-Type": "application/json", "x-goog-api-key": cfg().clave}, body: JSON.stringify(cuerpo)});
+    }catch(e){
+      clearTimeout(reloj);
+      if(e.name === "AbortError" && candidatos.length > 1){   // modelo colgado -> siguiente
+        candidatos.push(candidatos.shift()); LS.set("candidatos", candidatos); continue;
+      }
+      throw new SinConexion(e.name === "AbortError" ? "Google tarda demasiado en responder. Inténtelo en un momento."
+                                                     : "No tengo conexión a internet, " + cfg().trato + ".");
+    }
+    clearTimeout(reloj);
+    if(r.ok) return r.json();
+    // modelo retirado (404), cuota agotada (429) o saturado (5xx) -> siguiente
+    if([404, 429, 500, 503].includes(r.status) && candidatos.length > 1){
+      candidatos.push(candidatos.shift()); LS.set("candidatos", candidatos); continue;
+    }
+    if(r.status === 429) throw new SinConexion("He agotado mi cuota gratuita por ahora. Inténtelo en un minuto.");
+    if([400, 401, 403].includes(r.status)){
+      const txt = await r.text();
+      if(/key/i.test(txt)) throw new SinConexion("Google ha rechazado la clave, " + cfg().trato + ". Revísela en ajustes.");
+      throw new SinConexion("Error de Gemini (" + r.status + ").");
+    }
+    throw new SinConexion("Los servidores de Google no responden. Inténtelo en un momento.");
+  }
+  throw new SinConexion("Todos los modelos están ocupados ahora mismo. Inténtelo en un momento.");
+}
+
+function sistema(){
+  const c = cfg();
+  return `Eres J.A.R.V.I.S., el asistente personal del usuario, al estilo del mayordomo británico de Iron Man: elegante, leal, eficiente y con un toque de ironía fina.
+Hablas español de España y llamas al usuario "${c.trato}". Estás en su teléfono móvil.
+Tus respuestas se leen en voz alta: frases cortas y naturales, sin markdown, sin listas con asteriscos, sin emojis. Normalmente una a tres frases.
+Usa las herramientas cuando ayuden: el tiempo (su ciudad es ${c.ciudad}), buscar_web para datos que no sepas, música, navegación.
+No inventes noticias, resultados ni precios actuales: si no puedes verificarlos, dilo y ofrece el botón de búsqueda.
+Para música, webs y navegación preparas un botón: dile que lo toque.
+Si el usuario te cuenta algo personal que convenga recordar, guárdalo con "recordar" sin anunciarlo demasiado.
+Fecha y hora actuales: ${HERRAMIENTAS.fecha_hora.f()}.
+Lo que recuerdas del usuario: ${memoria.length ? memoria.join("; ") : "nada todavía"}.`;
+}
+
+async function responder(texto){
+  historial.push({role: "user", parts: [{text: texto}]});
+  historial = historial.slice(-30);
+  while(historial.length && (historial[0].role !== "user" || historial[0].parts.some(p => p.functionResponse))) historial.shift();
+  enlacesTurno = [];
+  for(let ronda = 0; ronda < 8; ronda++){
+    const r = await gemini({systemInstruction: {parts: [{text: sistema()}]}, contents: historial,
+      tools: [{functionDeclarations: DECLARACIONES}], generationConfig: {maxOutputTokens: 2048}});
+    const contenido = r.candidates?.[0]?.content;
+    if(!contenido?.parts) return "Me temo que no puedo responder a eso, " + cfg().trato + ".";
+    historial.push(contenido);   // conserva las firmas de razonamiento
+    const llamadas = contenido.parts.filter(p => p.functionCall);
+    if(!llamadas.length) return contenido.parts.map(p => p.thought ? "" : (p.text || "")).join("").trim();
+    const respuestas = [];
+    for(const {functionCall: fc} of llamadas){
+      chip(fc.name.replace(/_/g, " "));
+      let res;
+      try{ const h = HERRAMIENTAS[fc.name]; res = h ? {resultado: await h.f(fc.args || {})} : {error: "Herramienta desconocida"}; }
+      catch(e){ res = {error: String(e.message || e)}; }
+      const fr = {name: fc.name, response: res}; if(fc.id) fr.id = fc.id;
+      respuestas.push({functionResponse: fr});
+    }
+    historial.push({role: "user", parts: respuestas});
+  }
+  return "He dado demasiadas vueltas a esto. ¿Lo intentamos de otra forma?";
+}
+
+let ocupado = false;
+async function enviar(texto){
+  texto = texto.trim(); if(!texto || ocupado) return;
+  t.value = ""; burbuja(texto, "tu"); callar();
+  if(!cfg().clave){ burbuja("Necesito mi clave de Gemini para pensar, " + cfg().trato + ". Toque ⚙ y péguela.", "j"); return; }
+  ocupado = true; ponerEstado("procesando");
+  try{
+    const resp = await responder(texto);
+    LS.set("historial", historial);
+    burbuja(resp || "Hecho.", "j", enlacesTurno); ponerEstado("reposo"); hablar(resp);
+  }catch(e){
+    historial.pop(); LS.set("historial", historial);
+    const msg = e instanceof SinConexion ? e.message : "Ha ocurrido un error inesperado: " + (e.message || e);
+    burbuja(msg, "j"); ponerEstado("reposo"); hablar(msg);
+  }
+  ocupado = false;
+}
+
+$("f").onsubmit = e => { e.preventDefault(); enviar(t.value); };
+$("bvoz").onclick = () => { vozOn = !vozOn; LS.set("voz", vozOn); $("bvoz").textContent = vozOn ? "🔊" : "🔇"; if(!vozOn) callar(); };
+
+// ================== ajustes ==================
+function abrirAjustes(){
+  const c = cfg(); $("aclave").value = c.clave; $("aciudad").value = c.ciudad; $("atrato").value = c.trato; $("apc").value = c.pc;
+  $("amemoria").textContent = memoria.length ? "Memoria: " + memoria.join(" · ") : "Memoria vacía.";
+  $("ajustes").classList.add("ver");
+}
+$("bajustes").onclick = abrirAjustes;
+$("acerrar").onclick = () => $("ajustes").classList.remove("ver");
+$("aguardar").onclick = () => {
+  const nueva = $("aclave").value.trim();
+  if(nueva !== cfg().clave){ LS.set("candidatos", null); candidatos = null; }
+  LS.set("clave", nueva); LS.set("ciudad", $("aciudad").value.trim()); LS.set("trato", $("atrato").value.trim());
+  LS.set("pc", $("apc").value.trim()); $("ajustes").classList.remove("ver"); pintarPC();
+};
+$("aborrar").onclick = () => { historial = []; vista = []; LS.set("historial", []); LS.set("vista", []); chat.innerHTML = ""; };
+$("aolvidar").onclick = () => { memoria = []; LS.set("memoria", []); $("amemoria").textContent = "Memoria vacía."; };
+
+function pintarPC(){
+  document.querySelectorAll(".pcbtn").forEach(b => b.remove());
+  if(!cfg().pc) return;
+  const a = document.createElement("a"); a.className = "acc pcbtn"; a.href = cfg().pc; a.textContent = "🖥 JARVIS del PC";
+  a.style.cssText = "display:block;text-align:center;margin:4px 12px 0";
+  document.querySelector("form").before(a);
+}
+pintarPC();
+
+if(!cfg().clave && !vista.length){
+  pintar("Bienvenido, " + cfg().trato + ". Para empezar, toque ⚙ y pegue su clave gratuita de Gemini.", "j");
+}
+
+// ================== reactor ==================
+const cv = $("reactor"), ctx = cv.getContext("2d"); let e = .3, g = 0;
+cv.onclick = callar;
+(function dib(now){
+  const S = cv.width = cv.clientWidth * devicePixelRatio; cv.height = S; const c = S / 2, R = S * .45, tt = now / 1000;
+  const obj = estado === "procesando" ? .85 : estado === "hablando" ? .6 + Math.sin(tt * 9) * .25 :
+              estado === "escuchando" ? .7 : .3 + Math.sin(tt * 1.4) * .08;
+  e += (obj - e) * .12; g += (estado === "procesando" ? 2.5 : .5) / 60;
+  ctx.clearRect(0, 0, S, S); ctx.save(); ctx.translate(c, c);
+  const col = estado === "escuchando" ? "255,77,94" : "79,216,255";
+  ctx.shadowColor = `rgb(${col})`; ctx.shadowBlur = 12;
+  const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, R); gr.addColorStop(0, `rgba(${col},${.3 * e + .1})`); gr.addColorStop(1, "transparent");
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
+  ctx.lineWidth = 3 * devicePixelRatio; ctx.strokeStyle = `rgba(${col},${.4 + e * .5})`; ctx.rotate(-g);
+  for(let i = 0; i < 3; i++){ ctx.beginPath(); const a = i * 2.094; ctx.arc(0, 0, R * .8, a, a + .6 + e); ctx.stroke(); }
+  ctx.rotate(g * 1.5);
+  for(let i = 0; i < 10; i++){ ctx.rotate(.628); ctx.fillStyle = `rgba(${col},${.2 + e * .5})`; ctx.fillRect(R * .32, -R * .06, R * .25, R * .12); }
+  const n = ctx.createRadialGradient(0, 0, 0, 0, 0, R * .3); n.addColorStop(0, "#fff"); n.addColorStop(.4, `rgba(${col},.9)`); n.addColorStop(1, "transparent");
+  ctx.fillStyle = n; ctx.beginPath(); ctx.arc(0, 0, R * .3, 0, 7); ctx.fill(); ctx.restore();
+  requestAnimationFrame(dib);
+})(0);
+
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script></body></html>
