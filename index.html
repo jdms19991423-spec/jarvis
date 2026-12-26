@@ -221,7 +221,7 @@ const DECLARACIONES = Object.entries(HERRAMIENTAS).map(([name, h]) => ({
 
 // ================== cerebro: Gemini (gratis) ==================
 const API = "https://generativelanguage.googleapis.com/v1beta/";
-let candidatos = LS.get("candidatos", null);
+let candidatos = LS.get("candidatos2", null);
 
 class SinConexion extends Error {}
 
@@ -235,25 +235,30 @@ async function elegirModelos(){
     .map(m => m.name.replace("models/", ""))
     .filter(n => n.startsWith("gemini") && n.includes("flash") && !/image|tts|audio|live|embed|thinking|exp/.test(n));
   const v = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+  // En el plan gratuito los "lite" responden en 1-2 s y tienen más cuota: van primero.
   candidatos = [...new Set(nombres)].sort((a, b) =>
-    v(b) - v(a) || (a.includes("preview") - b.includes("preview")) || (a.includes("lite") - b.includes("lite")) || a.length - b.length);
+    (b.includes("lite") - a.includes("lite")) || v(b) - v(a) || (a.includes("preview") - b.includes("preview")) || a.length - b.length);
   if(!candidatos.length) throw new SinConexion("No encuentro ningún modelo de Gemini disponible con esa clave.");
-  LS.set("candidatos", candidatos);
+  LS.set("candidatos2", candidatos);
 }
 
+const sinAjuste = new Set();   // modelos que no admiten el ajuste de razonamiento
 async function gemini(cuerpo){
   await elegirModelos();
   for(let intento = 0; intento < 12; intento++){
     const modelo = candidatos[0];
+    // pensar poco = respuestas mucho más rápidas (solo en los lite, donde está probado)
+    const peticion = modelo.includes("lite") && !sinAjuste.has(modelo)
+      ? {...cuerpo, generationConfig: {...(cuerpo.generationConfig || {}), thinkingConfig: {thinkingLevel: "low"}}} : cuerpo;
     let r;
-    const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 20000);
+    const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 15000);
     try{
       r = await fetch(`${API}models/${modelo}:generateContent`, {method: "POST", signal: corte.signal,
-        headers: {"Content-Type": "application/json", "x-goog-api-key": cfg().clave}, body: JSON.stringify(cuerpo)});
+        headers: {"Content-Type": "application/json", "x-goog-api-key": cfg().clave}, body: JSON.stringify(peticion)});
     }catch(e){
       clearTimeout(reloj);
       if(e.name === "AbortError" && candidatos.length > 1){   // modelo colgado -> siguiente
-        candidatos.push(candidatos.shift()); LS.set("candidatos", candidatos); continue;
+        candidatos.push(candidatos.shift()); LS.set("candidatos2", candidatos); continue;
       }
       throw new SinConexion(e.name === "AbortError" ? "Google tarda demasiado en responder. Inténtelo en un momento."
                                                      : "No tengo conexión a internet, " + cfg().trato + ".");
@@ -262,11 +267,12 @@ async function gemini(cuerpo){
     if(r.ok) return r.json();
     // modelo retirado (404), cuota agotada (429) o saturado (5xx) -> siguiente
     if([404, 429, 500, 503].includes(r.status) && candidatos.length > 1){
-      candidatos.push(candidatos.shift()); LS.set("candidatos", candidatos); continue;
+      candidatos.push(candidatos.shift()); LS.set("candidatos2", candidatos); continue;
     }
     if(r.status === 429) throw new SinConexion("He agotado mi cuota gratuita por ahora. Inténtelo en un minuto.");
     if([400, 401, 403].includes(r.status)){
       const txt = await r.text();
+      if(r.status === 400 && peticion !== cuerpo && !/key/i.test(txt)){ sinAjuste.add(modelo); continue; }
       if(/key/i.test(txt)) throw new SinConexion("Google ha rechazado la clave, " + cfg().trato + ". Revísela en ajustes.");
       throw new SinConexion("Error de Gemini (" + r.status + ").");
     }
@@ -283,6 +289,9 @@ Tus respuestas se leen en voz alta: frases cortas y naturales, sin markdown, sin
 Usa las herramientas cuando ayuden: el tiempo (su ciudad es ${c.ciudad}), buscar_web para datos que no sepas, música, navegación.
 No inventes noticias, resultados ni precios actuales: si no puedes verificarlos, dilo y ofrece el botón de búsqueda.
 Para música, webs y navegación preparas un botón: dile que lo toque.
+MUY IMPORTANTE: cuando pida una acción, LLAMA a la herramienta; nunca digas que lo has hecho sin llamarla. Si pide varias cosas, una herramienta por cada una.
+Desde el móvil NO puedes controlar el PC (abrir programas, volumen, protocolos, pantalla). Si lo pide, explícale que eso lo hace el JARVIS del PC${c.pc ? " y que toque el botón «JARVIS del PC»" : ""}.
+Tampoco puedes poner alarmas ni recordatorios en el teléfono: dilo con franqueza en vez de fingir.
 Si el usuario te cuenta algo personal que convenga recordar, guárdalo con "recordar" sin anunciarlo demasiado.
 Fecha y hora actuales: ${HERRAMIENTAS.fecha_hora.f()}.
 Lo que recuerdas del usuario: ${memoria.length ? memoria.join("; ") : "nada todavía"}.`;
@@ -346,7 +355,7 @@ $("bajustes").onclick = abrirAjustes;
 $("acerrar").onclick = () => $("ajustes").classList.remove("ver");
 $("aguardar").onclick = () => {
   const nueva = $("aclave").value.trim();
-  if(nueva !== cfg().clave){ LS.set("candidatos", null); candidatos = null; }
+  if(nueva !== cfg().clave){ LS.set("candidatos2", null); candidatos = null; }
   LS.set("clave", nueva); LS.set("ciudad", $("aciudad").value.trim()); LS.set("trato", $("atrato").value.trim());
   LS.set("pc", $("apc").value.trim()); $("ajustes").classList.remove("ver"); pintarPC();
 };

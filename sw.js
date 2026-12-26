@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que abra al instante. Las preguntas van siempre a Google por internet.
-const CACHE = "jarvis-v1";
+const CACHE = "jarvis-v2";
 const ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "icono-192.png", "icono-512.png"];
 
 self.addEventListener("install", e => {
