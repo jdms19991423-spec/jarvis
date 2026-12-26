@@ -39,8 +39,10 @@
  #ajustes a{color:var(--c)}
  .fila{display:flex;gap:10px;margin-top:20px}
  .fila button{flex:1}
+ #pcind{font-size:20px;margin-right:6px;opacity:.35;filter:grayscale(1)}
+ #pcind.on{opacity:1;filter:drop-shadow(0 0 6px #3ddc97)}
 </style></head><body>
-<header><h1>J.A.R.V.I.S.</h1><span><button class="ic" id="bvoz" title="Voz">🔊</button> <button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
+<header><h1>J.A.R.V.I.S.</h1><span><span id="pcind" title="Ordenador" hidden>🖥</span><button class="ic" id="bvoz" title="Voz">🔊</button> <button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
 <canvas id="reactor" title="Toque para callar"></canvas>
 <div id="estado">EN ESPERA</div>
 <div id="chat"></div>
@@ -60,9 +62,12 @@
  <input id="aciudad" placeholder="Reus">
  <label for="atrato">Cómo debe llamarle</label>
  <input id="atrato" placeholder="señor">
- <label for="apc">Dirección de JARVIS en el PC (opcional)</label>
- <input id="apc" placeholder="http://100.x.x.x:8765/movil?k=...">
- <p>Para saltar al JARVIS completo del PC (control del ordenador, música…) cuando esté encendido.</p>
+ <label><input type="checkbox" id="aescuchar" style="width:auto"> Escuchar nada más abrir (como Siri)</label>
+ <label>Ordenador</label>
+ <p id="apcestado">Sin vincular.</p>
+ <p>Para vincularlo, escanee con la cámara el QR que aparece en la pantalla de JARVIS del PC.
+  Con el PC encendido podré manejarlo: programas, música, volumen, protocolos, ver la pantalla y buscar en internet.</p>
+ <div class="fila"><button type="button" id="adesvincular">Desvincular PC</button></div>
  <div class="fila"><button type="button" id="aguardar">Guardar</button><button type="button" id="acerrar">Cerrar</button></div>
  <div class="fila"><button type="button" id="aborrar">Borrar conversación</button><button type="button" id="aolvidar">Borrar memoria</button></div>
  <p id="amemoria"></p>
@@ -77,7 +82,14 @@ const LS = {
 };
 const $ = id => document.getElementById(id);
 const cfg = () => ({ clave: LS.get("clave", ""), ciudad: LS.get("ciudad", "Reus") || "Reus",
-                     trato: LS.get("trato", "señor") || "señor", pc: LS.get("pc", "") });
+                     trato: LS.get("trato", "señor") || "señor", escuchar: LS.get("escuchar", true),
+                     pcurl: LS.get("pcurl", ""), pck: LS.get("pck", "") });
+// Vincular con el PC: el QR del HUD abre la app con #pc=...&k=... (tras '#', no viaja a GitHub)
+{
+  const h = new URLSearchParams(location.hash.slice(1));
+  if(h.get("pc") && h.get("k")){ LS.set("pcurl", h.get("pc").replace(/\/$/, "")); LS.set("pck", h.get("k")); LS.set("pcvinculado", true); }
+  if(location.hash) history.replaceState(null, "", location.pathname);
+}
 let memoria = LS.get("memoria", []);
 let historial = LS.get("historial", []);      // conversación para Gemini
 let vista = LS.get("vista", []);              // burbujas visibles
@@ -219,6 +231,46 @@ const DECLARACIONES = Object.entries(HERRAMIENTAS).map(([name, h]) => ({
   parameters: {type: "object", properties: h.p, required: Object.keys(h.p).filter(k => k !== "ciudad" && k !== "plataforma" && k !== "titulo")}
 }));
 
+// ================== el PC como "manos" de JARVIS ==================
+const PC = {
+  herramientas: null, comprobado: 0,
+  url(ruta){ const c = cfg(); return `${c.pcurl}${ruta}?k=${encodeURIComponent(c.pck)}`; },
+  async pedir(ruta, cuerpo, ms){
+    const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), ms || 20000);
+    try{
+      const r = await fetch(this.url(ruta), cuerpo === undefined ? {signal: corte.signal}
+        : {method: "POST", signal: corte.signal, headers: {"Content-Type": "application/json"}, body: JSON.stringify(cuerpo)});
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } finally { clearTimeout(reloj); }
+  },
+  // ¿Está el PC encendido y alcanzable? (se comprueba como mucho cada 30 s)
+  async comprobar(forzar){
+    if(!cfg().pcurl) { this.herramientas = null; return pintarPC(); }
+    if(!forzar && Date.now() - this.comprobado < 30000) return this.herramientas;
+    this.comprobado = Date.now();
+    const antes = !!this.herramientas;
+    try{
+      this.herramientas = await this.pedir("/api/herramientas", undefined, 3000);
+      if(!antes) this.unirMemoria();
+    }catch(e){ this.herramientas = null; }
+    pintarPC();
+    return this.herramientas;
+  },
+  async unirMemoria(){   // una sola memoria: se juntan la del móvil y la del PC
+    try{
+      const total = await this.pedir("/api/memoria", {datos: memoria}, 5000);
+      if(Array.isArray(total)){ memoria = [...new Set([...memoria, ...total])].slice(-200); LS.set("memoria", memoria); }
+    }catch(e){}
+  }
+};
+function pintarPC(){
+  const ind = $("pcind"); ind.hidden = !cfg().pcurl; ind.classList.toggle("on", !!PC.herramientas);
+  ind.title = PC.herramientas ? "Ordenador conectado" : "Ordenador apagado o sin conexión";
+}
+const _recordarLocal = HERRAMIENTAS.recordar.f;
+HERRAMIENTAS.recordar.f = args => { const r = _recordarLocal(args); if(PC.herramientas) PC.unirMemoria(); return r; };
+
 // ================== cerebro: Gemini (gratis) ==================
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 let candidatos = LS.get("candidatos2", null);
@@ -290,8 +342,14 @@ Usa las herramientas cuando ayuden: el tiempo (su ciudad es ${c.ciudad}), buscar
 No inventes noticias, resultados ni precios actuales: si no puedes verificarlos, dilo y ofrece el botón de búsqueda.
 Para música, webs y navegación preparas un botón: dile que lo toque.
 MUY IMPORTANTE: cuando pida una acción, LLAMA a la herramienta; nunca digas que lo has hecho sin llamarla. Si pide varias cosas, una herramienta por cada una.
-Desde el móvil NO puedes controlar el PC (abrir programas, volumen, protocolos, pantalla). Si lo pide, explícale que eso lo hace el JARVIS del PC${c.pc ? " y que toque el botón «JARVIS del PC»" : ""}.
-Tampoco puedes poner alarmas ni recordatorios en el teléfono: dilo con franqueza en vez de fingir.
+${PC.herramientas
+  ? `EL ORDENADOR DEL USUARIO ESTÁ ENCENDIDO Y CONECTADO. Las herramientas que empiezan por "pc_" actúan en el ordenador.
+Usa pc_ para todo lo del PC: abrir programas, volumen, protocolos, bloquearlo, ver su pantalla.
+Música: si dice "en el PC/ordenador/altavoces" usa pc_poner_musica; si no lo dice, usa poner_musica (botón en el móvil).
+Para noticias, resultados, precios o cualquier dato actual usa pc_buscar_web (búsqueda real en internet) en vez de buscar_web.
+Recordatorios: con pc_poner_recordatorio el aviso suena en el PC; díselo.`
+  : `El ordenador está ${c.pcurl ? "apagado o sin conexión" : "sin vincular"}: no puedes manejar el PC (programas, volumen, protocolos, pantalla). Si lo pide, explícaselo${c.pcurl ? " y que lo encienda" : " y que escanee el QR de JARVIS en el PC"}.
+No puedes poner recordatorios ahora: dilo con franqueza en vez de fingir.`}
 Si el usuario te cuenta algo personal que convenga recordar, guárdalo con "recordar" sin anunciarlo demasiado.
 Fecha y hora actuales: ${HERRAMIENTAS.fecha_hora.f()}.
 Lo que recuerdas del usuario: ${memoria.length ? memoria.join("; ") : "nada todavía"}.`;
@@ -302,24 +360,36 @@ async function responder(texto){
   historial = historial.slice(-30);
   while(historial.length && (historial[0].role !== "user" || historial[0].parts.some(p => p.functionResponse))) historial.shift();
   enlacesTurno = [];
+  await PC.comprobar();
   for(let ronda = 0; ronda < 8; ronda++){
     const r = await gemini({systemInstruction: {parts: [{text: sistema()}]}, contents: historial,
-      tools: [{functionDeclarations: DECLARACIONES}], generationConfig: {maxOutputTokens: 2048}});
+      tools: [{functionDeclarations: DECLARACIONES.concat(PC.herramientas || [])}], generationConfig: {maxOutputTokens: 2048}});
     const contenido = r.candidates?.[0]?.content;
     if(!contenido?.parts) return "Me temo que no puedo responder a eso, " + cfg().trato + ".";
     historial.push(contenido);   // conserva las firmas de razonamiento
     const llamadas = contenido.parts.filter(p => p.functionCall);
     if(!llamadas.length) return contenido.parts.map(p => p.thought ? "" : (p.text || "")).join("").trim();
-    const respuestas = [];
+    const respuestas = [], imagenes = [];
     for(const {functionCall: fc} of llamadas){
-      chip(fc.name.replace(/_/g, " "));
+      const enPC = fc.name.startsWith("pc_");
+      chip((enPC ? "🖥 " : "") + fc.name.replace(/^pc_/, "").replace(/_/g, " "));
       let res;
-      try{ const h = HERRAMIENTAS[fc.name]; res = h ? {resultado: await h.f(fc.args || {})} : {error: "Herramienta desconocida"}; }
-      catch(e){ res = {error: String(e.message || e)}; }
+      try{
+        if(enPC){
+          const r = await PC.pedir("/api/herramienta", {nombre: fc.name, args: fc.args || {}}, 60000);
+          (r.imagenes || []).forEach(i => imagenes.push({inlineData: {mimeType: i.mime, data: i.data}}));
+          res = r.error ? {error: r.error} : {resultado: r.resultado};
+        } else {
+          const h = HERRAMIENTAS[fc.name]; res = h ? {resultado: await h.f(fc.args || {})} : {error: "Herramienta desconocida"};
+        }
+      }catch(e){
+        res = {error: enPC ? "No consigo contactar con el ordenador (¿se ha apagado?)." : String(e.message || e)};
+        if(enPC) PC.comprobar(true);
+      }
       const fr = {name: fc.name, response: res}; if(fc.id) fr.id = fc.id;
       respuestas.push({functionResponse: fr});
     }
-    historial.push({role: "user", parts: respuestas});
+    historial.push({role: "user", parts: respuestas.concat(imagenes)});
   }
   return "He dado demasiadas vueltas a esto. ¿Lo intentamos de otra forma?";
 }
@@ -332,6 +402,8 @@ async function enviar(texto){
   ocupado = true; ponerEstado("procesando");
   try{
     const resp = await responder(texto);
+    // las capturas de pantalla no se guardan (ocupan mucho): se quedan como una nota
+    historial.forEach(c => c.parts = c.parts.map(p => p.inlineData ? {text: "[captura de pantalla vista]"} : p));
     LS.set("historial", historial);
     burbuja(resp || "Hecho.", "j", enlacesTurno); ponerEstado("reposo"); hablar(resp);
   }catch(e){
@@ -347,7 +419,10 @@ $("bvoz").onclick = () => { vozOn = !vozOn; LS.set("voz", vozOn); $("bvoz").text
 
 // ================== ajustes ==================
 function abrirAjustes(){
-  const c = cfg(); $("aclave").value = c.clave; $("aciudad").value = c.ciudad; $("atrato").value = c.trato; $("apc").value = c.pc;
+  const c = cfg(); $("aclave").value = c.clave; $("aciudad").value = c.ciudad; $("atrato").value = c.trato;
+  $("aescuchar").checked = c.escuchar;
+  $("apcestado").textContent = !c.pcurl ? "Sin vincular." :
+    (PC.herramientas ? "✅ Vinculado y conectado: " : "Vinculado, pero ahora no responde (¿apagado?): ") + c.pcurl.replace("https://", "");
   $("amemoria").textContent = memoria.length ? "Memoria: " + memoria.join(" · ") : "Memoria vacía.";
   $("ajustes").classList.add("ver");
 }
@@ -357,23 +432,33 @@ $("aguardar").onclick = () => {
   const nueva = $("aclave").value.trim();
   if(nueva !== cfg().clave){ LS.set("candidatos2", null); candidatos = null; }
   LS.set("clave", nueva); LS.set("ciudad", $("aciudad").value.trim()); LS.set("trato", $("atrato").value.trim());
-  LS.set("pc", $("apc").value.trim()); $("ajustes").classList.remove("ver"); pintarPC();
+  LS.set("escuchar", $("aescuchar").checked); $("ajustes").classList.remove("ver");
 };
+$("adesvincular").onclick = () => { LS.set("pcurl", ""); LS.set("pck", ""); PC.herramientas = null; pintarPC();
+  $("apcestado").textContent = "Sin vincular."; };
 $("aborrar").onclick = () => { historial = []; vista = []; LS.set("historial", []); LS.set("vista", []); chat.innerHTML = ""; };
 $("aolvidar").onclick = () => { memoria = []; LS.set("memoria", []); $("amemoria").textContent = "Memoria vacía."; };
 
-function pintarPC(){
-  document.querySelectorAll(".pcbtn").forEach(b => b.remove());
-  if(!cfg().pc) return;
-  const a = document.createElement("a"); a.className = "acc pcbtn"; a.href = cfg().pc; a.textContent = "🖥 JARVIS del PC";
-  a.style.cssText = "display:block;text-align:center;margin:4px 12px 0";
-  document.querySelector("form").before(a);
-}
-pintarPC();
+PC.comprobar(true);
+document.addEventListener("visibilitychange", () => { if(!document.hidden){ PC.comprobar(true); escucharAlAbrir(); } });
 
+if(LS.get("pcvinculado", false)){
+  LS.set("pcvinculado", false);
+  pintar("Ordenador vinculado, " + cfg().trato + ". Cuando esté encendido podré manejarlo desde aquí.", "j");
+}
 if(!cfg().clave && !vista.length){
   pintar("Bienvenido, " + cfg().trato + ". Para empezar, toque ⚙ y pegue su clave gratuita de Gemini.", "j");
 }
+
+// Como Siri: al abrir la app empieza a escuchar (si el micrófono ya tiene permiso)
+async function escucharAlAbrir(){
+  if(!SR || !cfg().escuchar || !cfg().clave || ocupado || estado !== "reposo") return;
+  try{
+    const p = await navigator.permissions.query({name: "microphone"});
+    if(p.state === "granted") mic.onclick();
+  }catch(e){}
+}
+setTimeout(escucharAlAbrir, 400);
 
 // ================== reactor ==================
 const cv = $("reactor"), ctx = cv.getContext("2d"); let e = .3, g = 0;
