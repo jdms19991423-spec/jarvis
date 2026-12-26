@@ -87,7 +87,9 @@ const cfg = () => ({ clave: LS.get("clave", ""), ciudad: LS.get("ciudad", "Reus"
 // Vincular con el PC: el QR del HUD abre la app con #pc=...&k=... (tras '#', no viaja a GitHub)
 {
   const h = new URLSearchParams(location.hash.slice(1));
-  if(h.get("pc") && h.get("k")){ LS.set("pcurl", h.get("pc").replace(/\/$/, "")); LS.set("pck", h.get("k")); LS.set("pcvinculado", true); }
+  // servida desde el propio PC (https://...ts.net/app/): el PC es este mismo origen
+  const pc = h.get("pc") || (location.hostname.endsWith("github.io") ? "" : location.origin);
+  if(pc && h.get("k")){ LS.set("pcurl", pc.replace(/\/$/, "")); LS.set("pck", h.get("k")); LS.set("pcvinculado", true); }
   if(location.hash) history.replaceState(null, "", location.pathname);
 }
 let memoria = LS.get("memoria", []);
