@@ -49,7 +49,7 @@
  #pcind.on{opacity:1;filter:drop-shadow(0 0 6px #3ddc97)}
 </style></head><body>
 <header><span><span id="pcind" title="Ordenador" hidden>🖥</span></span>
- <span><button class="ic" id="bhist" title="Conversación">💬</button><button class="ic" id="bvoz" title="Voz">🔊</button><button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
+ <span><button class="ic" id="bmapa" title="Mapa de memoria">🧠</button><button class="ic" id="bhist" title="Conversación">💬</button><button class="ic" id="bvoz" title="Voz">🔊</button><button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
 <main>
  <canvas id="reactor" title="Toque para hablar"></canvas>
  <div id="estado">EN ESPERA</div>
@@ -80,6 +80,7 @@
  <label for="atrato">Cómo debe llamarle</label>
  <input id="atrato" placeholder="señor">
  <label><input type="checkbox" id="aescuchar" style="width:auto"> Escuchar nada más abrir (como Siri)</label>
+ <label><input type="checkbox" id="aconversacion" style="width:auto"> Modo conversación: después de responder sigo escuchando</label>
  <p>Voz: con el ordenador encendido hablo con la misma voz que en el PC. Con el PC apagado uso la voz del teléfono.</p>
  <label>Ordenador</label>
  <p id="apcestado">Sin vincular.</p>
@@ -100,7 +101,7 @@ const LS = {
 };
 const $ = id => document.getElementById(id);
 const cfg = () => ({ clave: LS.get("clave", ""), ciudad: LS.get("ciudad", "Reus") || "Reus",
-                     trato: LS.get("trato", "señor") || "señor", escuchar: LS.get("escuchar", true),
+                     trato: LS.get("trato", "señor") || "señor", escuchar: LS.get("escuchar", true), conversacion: LS.get("conversacion", true),
                      pcurl: LS.get("pcurl", ""), pck: LS.get("pck", "") });
 // Vincular con el PC: el QR del HUD abre la app con #pc=...&k=... (tras '#', no viaja a GitHub)
 {
@@ -110,7 +111,21 @@ const cfg = () => ({ clave: LS.get("clave", ""), ciudad: LS.get("ciudad", "Reus"
   if(pc && h.get("k")){ LS.set("pcurl", pc.replace(/\/$/, "")); LS.set("pck", h.get("k")); LS.set("pcvinculado", true); }
   if(location.hash) history.replaceState(null, "", location.pathname);
 }
-let memoria = LS.get("memoria", []);
+// Mapa de memoria: datos por categorías (aquí y en el PC). Con el PC conectado se sincroniza y el PC añade
+// hábitos (lo que suele pedir) y resúmenes de conversaciones pasadas.
+const CATS = ["persona", "gustos", "gente", "lugares", "rutinas", "planes", "otros"];
+const hoyISO = () => { const d = new Date(), z = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
+const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ ]+/g, " ").trim();
+let mapa = LS.get("mapa", null);
+if(!mapa){   // memoria antigua (lista de frases) -> mapa
+  mapa = {datos: LS.get("memoria", []).map(t => ({id: Math.random().toString(16).slice(2, 10), cat: "otros",
+    texto: String(t).replace(/^\[\d\d\/\d\d\/\d{4}\]\s*/, ""), fecha: hoyISO().slice(0, 10)})), habitos: [], conversaciones: [], diario: [], contexto_movil: ""};
+  LS.set("mapa", mapa);
+}
+let pendientes = LS.get("pendientes", []);   // intercambios aún no enviados al PC
+let borrados = LS.get("borrados", []);       // datos borrados aquí mientras el PC estaba apagado
+const guardarMapa = () => { LS.set("mapa", mapa); LS.set("pendientes", pendientes); LS.set("borrados", borrados); };
 let historial = LS.get("historial", []);      // conversación para Gemini
 let vista = LS.get("vista", []);              // burbujas visibles
 let vozOn = LS.get("voz", true);
@@ -156,23 +171,24 @@ function hablarLocal(txt){
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(txt); u.lang = "es-ES"; u.rate = 1.0; u.pitch = 1.0;
   const v = vozEs(); if(v) u.voice = v;
-  u.onstart = () => ponerEstado("hablando"); u.onend = () => estado === "hablando" && ponerEstado("reposo");
+  u.onstart = () => ponerEstado("hablando"); u.onend = () => { if(estado === "hablando") ponerEstado("reposo"); trasHablar(); };
   speechSynthesis.speak(u);
 }
 function hablar(txt){
   if(!vozOn || !txt) return;
-  callar();
+  const seguir = seguirConversando; callar(); seguirConversando = seguir;
   if(!PC.herramientas) return hablarLocal(txt);
   const a = audio = new Audio(PC.url("/api/voz") + "&t=" + encodeURIComponent(txt.slice(0, 1500)));
   let empezado = false;
   const plan_b = () => { if(empezado || audio !== a) return; empezado = true; audio = null; a.pause(); hablarLocal(txt); };
   const reloj = setTimeout(plan_b, 7000);          // si el PC tarda demasiado, habla el móvil
   a.onplaying = () => { empezado = true; clearTimeout(reloj); ponerEstado("hablando"); };
-  a.onended = () => { if(audio === a){ audio = null; if(estado === "hablando") ponerEstado("reposo"); } };
+  a.onended = () => { if(audio === a){ audio = null; if(estado === "hablando") ponerEstado("reposo"); trasHablar(); } };
   a.onerror = () => { clearTimeout(reloj); plan_b(); };
   a.play().catch(() => { clearTimeout(reloj); plan_b(); });
 }
 function callar(){
+  seguirConversando = false;
   if(audio){ const a = audio; audio = null; a.pause(); a.removeAttribute("src"); }
   try{ speechSynthesis.cancel(); }catch(e){}
   if(estado === "hablando") ponerEstado("reposo");
@@ -180,13 +196,14 @@ function callar(){
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
-function escuchar(){
+function escuchar(enConversacion){
   if(!SR){ $("f").classList.add("ver"); t.focus(); return; }
   callar();
   const r = rec = new SR(); r.lang = "es-ES"; r.interimResults = true;
   ponerEstado("escuchando"); $("oido").textContent = ""; $("acc").textContent = "";
+  if(enConversacion) $("pista").textContent = "Le sigo escuchando... (toque para terminar)";
   r.onresult = e => { const res = e.results[e.results.length - 1]; $("oido").textContent = res[0].transcript;
-    if(res.isFinal){ r.onend = null; rec = null; enviar(res[0].transcript); } };
+    if(res.isFinal){ r.onend = null; rec = null; enviar(res[0].transcript, true); } };
   r.onerror = e => { if(e.error === "not-allowed") mostrar("Necesito permiso para usar el micrófono, " + cfg().trato + "."); };
   r.onend = () => { rec = null; if(estado === "escuchando") ponerEstado("reposo"); };
   r.start();
@@ -247,15 +264,24 @@ const HERRAMIENTAS = {
     }
   },
   recordar: {
-    d: "Guarda un dato personal del usuario para recordarlo en el futuro (gustos, nombres, planes).",
-    p: {dato: {type:"string", description:"El dato a recordar"}},
-    f: ({dato}) => { memoria.push(dato); memoria = memoria.slice(-100); LS.set("memoria", memoria); return "Guardado."; }
+    d: "Guarda un dato del usuario en su mapa de memoria (gustos, personas, sitios, rutinas, planes). " +
+       "Úsala también cuando se deduzca de lo que pide (p. ej. siempre pide rock: le gusta el rock).",
+    p: {dato: {type:"string", description:"Dato breve, en tercera persona"},
+        categoria: {type:"string", enum: CATS, description:"Categoría del dato"}},
+    f: ({dato, categoria}) => {
+      const n = norm(dato), ya = mapa.datos.find(d => norm(d.texto) === n);
+      if(ya){ ya.texto = dato; guardarMapa(); return "Ya lo tenía; actualizado."; }
+      mapa.datos.push({id: Math.random().toString(16).slice(2, 10), cat: CATS.includes(categoria) ? categoria : "otros",
+                       texto: dato, fecha: hoyISO().slice(0, 10)});
+      mapa.datos = mapa.datos.slice(-300); guardarMapa(); return "Guardado en el mapa de memoria.";
+    }
   },
   olvidar: {
-    d: "Borra de la memoria los datos que contengan el texto indicado.",
+    d: "Borra del mapa de memoria los datos que contengan el texto indicado.",
     p: {texto: {type:"string", description:"Texto a buscar en la memoria"}},
-    f: ({texto}) => { const n = memoria.length; memoria = memoria.filter(m => !m.toLowerCase().includes(texto.toLowerCase()));
-      LS.set("memoria", memoria); return `Borrados ${n - memoria.length} datos.`; }
+    f: ({texto}) => { const n = norm(texto), fuera = mapa.datos.filter(d => norm(d.texto).includes(n));
+      mapa.datos = mapa.datos.filter(d => !fuera.includes(d)); borrados.push(...fuera.map(d => d.texto));
+      guardarMapa(); return `Borrados ${fuera.length} datos.`; }
   },
   poner_musica: {
     d: "Prepara un botón para poner música en Spotify o YouTube.",
@@ -308,24 +334,34 @@ const PC = {
     const antes = !!this.herramientas;
     try{
       this.herramientas = await this.pedir("/api/herramientas", undefined, 3000);
-      if(!antes) this.unirMemoria();
+      this.sincronizar();   // trae hábitos, resúmenes y lo hablado en el PC
     }catch(e){ this.herramientas = null; }
     pintarPC();
     return this.herramientas;
   },
-  async unirMemoria(){   // una sola memoria: se juntan la del móvil y la del PC
+  // Un solo mapa de memoria: se envía lo de aquí (datos, borrados, conversaciones) y el PC devuelve el mapa unido
+  async sincronizar(){
+    if(!cfg().pcurl) return;
+    const enviados = pendientes.length, nb = borrados.length, ids = new Set(mapa.datos.map(d => d.id));
     try{
-      const total = await this.pedir("/api/memoria", {datos: memoria}, 5000);
-      if(Array.isArray(total)){ memoria = [...new Set([...memoria, ...total])].slice(-200); LS.set("memoria", memoria); }
+      const m = await this.pedir("/api/memoria", {datos: mapa.datos, borrados, intercambios: pendientes}, 8000);
+      if(m && Array.isArray(m.datos)){
+        // lo que se haya guardado aquí mientras tanto no se pierde (irá en la próxima)
+        mapa.datos.filter(d => !ids.has(d.id)).forEach(d => m.datos.push(d));
+        mapa = m; pendientes = pendientes.slice(enviados); borrados = borrados.slice(nb); guardarMapa();
+      }
     }catch(e){}
   }
 };
+// Cada intercambio se apunta (con lo que JARVIS hizo) para que el PC aprenda hábitos y resuma las charlas
+function apuntar(tu, jarvis, acciones){
+  pendientes.push({t: hoyISO(), tu, jarvis, acciones}); pendientes = pendientes.slice(-150); guardarMapa();
+  if(PC.herramientas) PC.sincronizar();
+}
 function pintarPC(){
   const ind = $("pcind"); ind.hidden = !cfg().pcurl; ind.classList.toggle("on", !!PC.herramientas);
   ind.title = PC.herramientas ? "Ordenador conectado" : "Ordenador apagado o sin conexión";
 }
-const _recordarLocal = HERRAMIENTAS.recordar.f;
-HERRAMIENTAS.recordar.f = args => { const r = _recordarLocal(args); if(PC.herramientas) PC.unirMemoria(); return r; };
 
 // ================== cerebro: Gemini (gratis) ==================
 const API = "https://generativelanguage.googleapis.com/v1beta/";
@@ -406,16 +442,21 @@ Para noticias, resultados, precios o cualquier dato actual usa pc_buscar_web (b�
 Recordatorios: con pc_poner_recordatorio el aviso suena en el PC; díselo.`
   : `El ordenador está ${c.pcurl ? "apagado o sin conexión" : "sin vincular"}: no puedes manejar el PC (programas, volumen, protocolos, pantalla). Si lo pide, explícaselo${c.pcurl ? " y que lo encienda" : " y que escanee el QR de JARVIS en el PC"}.
 No puedes poner recordatorios ahora: dilo con franqueza en vez de fingir.`}
-Si el usuario te cuenta algo personal que convenga recordar, guárdalo con "recordar" sin anunciarlo demasiado.
+MAPA DE MEMORIA: si el usuario cuenta algo personal (nombre, gustos, gente, sitios, rutinas, planes) o se deduce de lo que pide, guárdalo con "recordar" en su categoría, sin anunciarlo demasiado. Usa lo que sabes con naturalidad, sin recitarlo.
+CONVERSACIÓN: también sabes charlar. Si quiere hablar (de su día, de una idea, de lo que sea), conversa con naturalidad, sigue el hilo de lo hablado antes y de vez en cuando haz una pregunta de seguimiento. Si encaja con la hora y sus hábitos, puedes ofrecerle algo que suele pedir, con discreción.
 Fecha y hora actuales: ${HERRAMIENTAS.fecha_hora.f()}.
-Lo que recuerdas del usuario: ${memoria.length ? memoria.join("; ") : "nada todavía"}.`;
+
+LO QUE SABES DEL USUARIO (mapa de memoria)
+${mapa.datos.length ? CATS.map(c => [c, mapa.datos.filter(d => d.cat === c).map(d => d.texto)]).filter(([, v]) => v.length)
+     .map(([c, v]) => c + ": " + v.join("; ")).join("\n") : "nada todavía"}
+${mapa.contexto_movil ? "\n" + mapa.contexto_movil : ""}`;
 }
 
 async function responder(texto){
   historial.push({role: "user", parts: [{text: texto}]});
   historial = historial.slice(-30);
   while(historial.length && (historial[0].role !== "user" || historial[0].parts.some(p => p.functionResponse))) historial.shift();
-  enlacesTurno = [];
+  enlacesTurno = []; accionesTurno = [];
   await PC.comprobar();
   for(let ronda = 0; ronda < 8; ronda++){
     const r = await gemini({systemInstruction: {parts: [{text: sistema()}]}, contents: historial,
@@ -428,6 +469,7 @@ async function responder(texto){
     const respuestas = [], imagenes = [];
     for(const {functionCall: fc} of llamadas){
       const enPC = fc.name.startsWith("pc_");
+      accionesTurno.push({nombre: fc.name, args: fc.args || {}});
       chip((enPC ? "🖥 " : "") + fc.name.replace(/^pc_/, "").replace(/_/g, " "));
       let res;
       try{
@@ -450,8 +492,17 @@ async function responder(texto){
   return "He dado demasiadas vueltas a esto. ¿Lo intentamos de otra forma?";
 }
 
-let ocupado = false;
-async function enviar(texto){
+let ocupado = false, accionesTurno = [];
+// MODO CONVERSACIÓN: si le habló por voz, al terminar de responder vuelve a escuchar (sin tocar nada).
+// Se corta si no dice nada, si toca el reactor o si se despide ("gracias", "nada más", "adiós"...).
+let seguirConversando = false;
+const DESPEDIDA = /^(vale,? )?(muchas )?(gracias|nada m[aá]s|eso es todo|ya est[aá]|adi[oó]s|hasta luego|buenas noches|c[aá]llate|para|basta)\b/i;
+function trasHablar(){
+  if(!seguirConversando) return;
+  seguirConversando = false;
+  setTimeout(() => { if(estado === "reposo" && !ocupado && !document.hidden) escuchar(true); }, 350);
+}
+async function enviar(texto, porVoz){
   texto = texto.trim(); if(!texto || ocupado) return;
   t.value = ""; mostrar(""); $("acc").textContent = ""; burbuja(texto, "tu"); callar();
   if(!cfg().clave){ burbuja("Necesito mi clave de Gemini para pensar, " + cfg().trato + ". Toque ⚙ y péguela.", "j"); return; }
@@ -461,7 +512,10 @@ async function enviar(texto){
     // las capturas de pantalla no se guardan (ocupan mucho): se quedan como una nota
     historial.forEach(c => c.parts = c.parts.map(p => p.inlineData ? {text: "[captura de pantalla vista]"} : p));
     LS.set("historial", historial);
-    burbuja(resp || "Hecho.", "j", enlacesTurno); ponerEstado("reposo"); hablar(resp);
+    apuntar(texto, resp || "Hecho.", accionesTurno);
+    burbuja(resp || "Hecho.", "j", enlacesTurno); ponerEstado("reposo");
+    seguirConversando = !!porVoz && cfg().conversacion && !(texto.split(/\s+/).length <= 5 && DESPEDIDA.test(texto));
+    if(vozOn) hablar(resp || "Hecho."); else trasHablar();
   }catch(e){
     historial.pop(); LS.set("historial", historial);
     const msg = e instanceof SinConexion ? e.message : "Ha ocurrido un error inesperado: " + (e.message || e);
@@ -472,6 +526,7 @@ async function enviar(texto){
 
 $("f").onsubmit = e => { e.preventDefault(); enviar(t.value); $("f").classList.remove("ver"); t.blur(); };
 $("bteclado").onclick = () => { const f = $("f"); f.classList.toggle("ver"); if(f.classList.contains("ver")) t.focus(); };
+$("bmapa").onclick = () => { location.href = "mapa.html"; };
 $("bhist").onclick = () => { $("historial").classList.add("ver"); chat.scrollTop = chat.scrollHeight; };
 $("bcerrarh").onclick = () => $("historial").classList.remove("ver");
 $("bvoz").onclick = () => { vozOn = !vozOn; LS.set("voz", vozOn); $("bvoz").textContent = vozOn ? "🔊" : "🔇"; if(!vozOn) callar(); };
@@ -479,10 +534,10 @@ $("bvoz").onclick = () => { vozOn = !vozOn; LS.set("voz", vozOn); $("bvoz").text
 // ================== ajustes ==================
 function abrirAjustes(){
   const c = cfg(); $("aclave").value = c.clave; $("aciudad").value = c.ciudad; $("atrato").value = c.trato;
-  $("aescuchar").checked = c.escuchar;
+  $("aescuchar").checked = c.escuchar; $("aconversacion").checked = c.conversacion;
   $("apcestado").textContent = !c.pcurl ? "Sin vincular." :
     (PC.herramientas ? "✅ Vinculado y conectado: " : "Vinculado, pero ahora no responde (¿apagado?): ") + c.pcurl.replace("https://", "");
-  $("amemoria").textContent = memoria.length ? "Memoria: " + memoria.join(" · ") : "Memoria vacía.";
+  $("amemoria").textContent = mapa.datos.length ? `Mapa de memoria: ${mapa.datos.length} datos (toque 🧠 para verlo).` : "Memoria vacía.";
   $("ajustes").classList.add("ver");
 }
 $("bajustes").onclick = abrirAjustes;
@@ -491,13 +546,14 @@ $("aguardar").onclick = () => {
   const nueva = $("aclave").value.trim();
   if(nueva !== cfg().clave){ LS.set("candidatos2", null); candidatos = null; }
   LS.set("clave", nueva); LS.set("ciudad", $("aciudad").value.trim()); LS.set("trato", $("atrato").value.trim());
-  LS.set("escuchar", $("aescuchar").checked); $("ajustes").classList.remove("ver");
+  LS.set("escuchar", $("aescuchar").checked); LS.set("conversacion", $("aconversacion").checked); $("ajustes").classList.remove("ver");
 };
 $("adesvincular").onclick = () => { LS.set("pcurl", ""); LS.set("pck", ""); PC.herramientas = null; pintarPC();
   $("apcestado").textContent = "Sin vincular."; };
 $("aborrar").onclick = () => { historial = []; vista = []; LS.set("historial", []); LS.set("vista", []); chat.innerHTML = "";
   mostrar(""); $("oido").textContent = ""; };
-$("aolvidar").onclick = () => { memoria = []; LS.set("memoria", []); $("amemoria").textContent = "Memoria vacía."; };
+$("aolvidar").onclick = () => { borrados.push(...mapa.datos.map(d => d.texto)); mapa.datos = []; guardarMapa();
+  if(PC.herramientas) PC.sincronizar(); $("amemoria").textContent = "Memoria vacía."; };
 
 PC.comprobar(true);
 document.addEventListener("visibilitychange", () => { if(!document.hidden){ PC.comprobar(true); escucharAlAbrir(); } });

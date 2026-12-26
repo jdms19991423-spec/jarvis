@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#02060b">
+<link rel="icon" href="icono-192.png">
+<title>J.A.R.V.I.S. · Mapa de memoria</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Rajdhani:wght@500;600&display=swap" rel="stylesheet">
+<style>
+ :root{--c:#4fd8ff;--dim:#1b5c78}
+ *{box-sizing:border-box}
+ body{margin:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,130,.4),transparent 60%),#02060b;color:#cdefff;
+      font-family:'Rajdhani',system-ui,sans-serif;min-height:100dvh}
+ header{display:flex;align-items:center;gap:8px;padding:12px 10px 0}
+ h1{margin:0;font:800 15px 'Orbitron',sans-serif;letter-spacing:4px;color:var(--c);flex:1}
+ .ic{background:none;border:none;color:var(--c);font-size:22px;width:44px;height:44px}
+ #estado{padding:0 16px;color:#6c97ad;font-size:14px}
+ svg{display:block;width:100%;max-width:520px;margin:0 auto;touch-action:manipulation}
+ .nodo{cursor:pointer}
+ .nodo text{font-family:'Rajdhani',sans-serif;font-weight:600;fill:#e6f7ff;text-anchor:middle;pointer-events:none}
+ #panel{max-width:560px;margin:0 auto;padding:4px 14px 30px}
+ #panel h2{font:800 13px 'Orbitron',sans-serif;letter-spacing:3px;margin:8px 0 10px}
+ .it{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;margin:6px 0;background:rgba(10,40,60,.55);
+     border:1px solid var(--dim);border-left-width:3px;font-size:17px;line-height:1.35}
+ .it span{flex:1}
+ .it small{display:block;color:#6c97ad;font-size:13px}
+ .it button{background:none;border:none;color:#6c97ad;font-size:18px;padding:0 4px}
+ .vacio{color:#6c97ad;font-size:16px}
+</style></head><body>
+<header><button class="ic" id="volver" title="Volver">←</button><h1>MAPA DE MEMORIA</h1><button class="ic" id="recargar" title="Actualizar">⟳</button></header>
+<div id="estado"></div>
+<svg id="mapa" viewBox="0 0 400 400"></svg>
+<div id="panel"></div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem("jv_" + k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem("jv_" + k, JSON.stringify(v)); }catch(e){} }
+};
+// Clave: en el PC llega tras '#'; en el móvil, la que guardó la app al vincularse
+const h = new URLSearchParams(location.hash.slice(1));
+const K = h.get("k") || LS.get("pck", "");
+const BASE = location.hostname.endsWith("github.io") ? LS.get("pcurl", "") : location.origin;
+if(location.hash) history.replaceState(null, "", location.pathname);
+const enPC = !!h.get("k");
+
+const RAMAS = [
+  {id: "persona", nombre: "Sobre usted", color: "#4fd8ff", icono: "👤"},
+  {id: "gustos", nombre: "Gustos", color: "#ff7ab6", icono: "♥"},
+  {id: "gente", nombre: "Personas", color: "#ffae3d", icono: "👥"},
+  {id: "lugares", nombre: "Lugares", color: "#3ddc97", icono: "📍"},
+  {id: "rutinas", nombre: "Rutinas", color: "#a98bff", icono: "🕑"},
+  {id: "planes", nombre: "Planes", color: "#ffd84f", icono: "📅"},
+  {id: "otros", nombre: "Otros", color: "#8fb3c4", icono: "✦"},
+  {id: "_habitos", nombre: "Hábitos", color: "#4fffe0", icono: "↻"},
+  {id: "_conv", nombre: "Charlas", color: "#7fa8ff", icono: "💬"},
+];
+let mapa = LS.get("mapa", {datos: [], habitos: [], conversaciones: []});
+let abierta = null, conectado = false;
+
+async function api(ruta, cuerpo){
+  if(!BASE || !K) throw new Error("sin PC");
+  const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 6000);
+  try{
+    const r = await fetch(`${BASE}${ruta}?k=${encodeURIComponent(K)}`, cuerpo === undefined ? {signal: corte.signal}
+      : {method: "POST", signal: corte.signal, headers: {"Content-Type": "application/json"}, body: JSON.stringify(cuerpo)});
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(reloj); }
+}
+async function cargar(){
+  $("estado").textContent = "Consultando el mapa...";
+  try{
+    const m = await api("/api/memoria");
+    if(m && Array.isArray(m.datos)){
+      // en el móvil se conservan datos guardados aquí que el PC aún no tiene
+      if(!enPC){ const ids = new Set(m.datos.map(d => d.id)), ya = new Set(m.datos.map(d => d.texto));
+        (mapa.datos || []).filter(d => !ids.has(d.id) && !ya.has(d.texto)).forEach(d => m.datos.push(d)); LS.set("mapa", m); }
+      mapa = m; conectado = true;
+    }
+  }catch(e){ conectado = false; }
+  const n = (mapa.datos || []).length;
+  $("estado").textContent = (conectado ? "Sincronizado con el ordenador · " : "Copia guardada en el teléfono (PC apagado) · ")
+    + `${n} datos, ${(mapa.habitos || []).length} hábitos, ${(mapa.conversaciones || []).length} charlas resumidas`;
+  dibujar(); if(abierta) abrir(abierta);
+}
+
+function elementos(id){
+  if(id === "_habitos") return mapa.habitos || [];
+  if(id === "_conv") return (mapa.conversaciones || []).slice().reverse();
+  return (mapa.datos || []).filter(d => d.cat === id);
+}
+
+// ---------- el mapa: usted en el centro, una rama por tema; el tamaño crece con lo que sabe ----------
+function dibujar(){
+  const svg = $("mapa"), C = 200, R = 138, ns = "http://www.w3.org/2000/svg";
+  const el = (tag, at, padre) => { const e = document.createElementNS(ns, tag); for(const k in at) e.setAttribute(k, at[k]); (padre || svg).appendChild(e); return e; };
+  svg.innerHTML = "";
+  const defs = el("defs", {});
+  const g = el("radialGradient", {id: "nucleo"}, defs);
+  el("stop", {offset: "0", "stop-color": "#fff"}, g); el("stop", {offset: ".45", "stop-color": "#4fd8ff"}, g);
+  el("stop", {offset: "1", "stop-color": "#4fd8ff", "stop-opacity": "0"}, g);
+  el("circle", {cx: C, cy: C, r: R, fill: "none", stroke: "#1b5c78", "stroke-dasharray": "2 6", "stroke-width": 1});
+  const ramas = RAMAS.filter(r => r.id.startsWith("_") || elementos(r.id).length || ["persona", "gustos", "gente", "planes"].includes(r.id));
+  ramas.forEach((rama, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / ramas.length, x = C + Math.cos(a) * R, y = C + Math.sin(a) * R;
+    const n = elementos(rama.id).length, radio = 22 + Math.min(16, n * 2.2), activo = abierta === rama.id;
+    el("line", {x1: C, y1: C, x2: x, y2: y, stroke: rama.color, "stroke-opacity": n ? .55 : .18, "stroke-width": n ? 1.6 : 1});
+    // pequeñas hojas: una por dato (hasta 12)
+    for(let j = 0; j < Math.min(n, 12); j++){
+      const b = a + (j - (Math.min(n, 12) - 1) / 2) * .16, rr = radio + 9;
+      el("circle", {cx: x + Math.cos(b) * rr, cy: y + Math.sin(b) * rr, r: 2.4, fill: rama.color, opacity: .8});
+    }
+    const nodo = el("g", {class: "nodo"});
+    nodo.onclick = () => abrir(rama.id);
+    el("circle", {cx: x, cy: y, r: radio, fill: activo ? rama.color + "44" : "rgba(6,18,28,.92)", stroke: rama.color,
+                  "stroke-width": activo ? 2.5 : 1.5, style: `filter:drop-shadow(0 0 ${n ? 6 : 0}px ${rama.color})`}, nodo);
+    el("text", {x, y: y - 3, "font-size": 15}, nodo).textContent = rama.icono;
+    el("text", {x, y: y + 12, "font-size": 10.5}, nodo).textContent = rama.nombre;
+    if(n) el("text", {x, y: y + 23, "font-size": 9, style: "fill:" + rama.color}, nodo).textContent = n;
+  });
+  el("circle", {cx: C, cy: C, r: 40, fill: "url(#nucleo)", opacity: .9});
+  el("circle", {cx: C, cy: C, r: 30, fill: "none", stroke: "#4fd8ff", "stroke-width": 1.5});
+  const t = el("text", {x: C, y: C + 5, "font-size": 13, "text-anchor": "middle", style: "font-family:Orbitron;font-weight:800;fill:#02121c"});
+  t.textContent = (LS.get("trato", "señor") || "señor").toUpperCase();
+}
+
+// ---------- detalle de una rama ----------
+const FRANJA = {"mañana": "por la mañana", tarde: "por la tarde", noche: "por la noche", madrugada: "de madrugada"};
+function fecha(iso){ try{ return new Date(iso).toLocaleDateString("es-ES", {day: "numeric", month: "short"}); }catch(e){ return iso; } }
+function abrir(id){
+  abierta = id; dibujar();
+  const rama = RAMAS.find(r => r.id === id), p = $("panel"), lista = elementos(id);
+  p.innerHTML = ""; const h2 = document.createElement("h2"); h2.style.color = rama.color;
+  h2.textContent = `${rama.icono} ${rama.nombre.toUpperCase()}`; p.appendChild(h2);
+  if(!lista.length){
+    const v = document.createElement("p"); v.className = "vacio";
+    v.textContent = id === "_habitos" ? "Aún no hay hábitos: aparecen solos a medida que le pide cosas a JARVIS."
+      : id === "_conv" ? "Aún no hay charlas resumidas: JARVIS resume cada conversación unos 20 minutos después de terminarla (con el PC encendido)."
+      : "Nada todavía. Cuéntele cosas a JARVIS y se irán guardando aquí.";
+    p.appendChild(v); return;
+  }
+  lista.forEach(d => {
+    const it = document.createElement("div"); it.className = "it"; it.style.borderLeftColor = rama.color;
+    const s = document.createElement("span"), small = document.createElement("small");
+    if(id === "_habitos"){
+      s.textContent = d.accion + (d.detalle ? ": " + d.detalle : "");
+      small.textContent = `${d.veces} ${d.veces === 1 ? "vez" : "veces"} · sobre todo ${FRANJA[d.franja] || d.franja} · última: ${fecha(d.ultimo)}`;
+    } else if(id === "_conv"){
+      s.textContent = d.resumen;
+      small.textContent = `${fecha(d.hasta)} · ${d.n} intercambios · ${(d.disp || []).map(x => x === "pc" ? "PC" : "móvil").join(" y ")}`
+        + ((d.temas || []).length ? " · " + d.temas.join(", ") : "");
+    } else {
+      s.textContent = d.texto; small.textContent = "Desde el " + fecha(d.fecha);
+      const b = document.createElement("button"); b.textContent = "✕"; b.title = "Olvidar";
+      b.onclick = () => olvidar(d);
+      it.append(s, b); s.appendChild(small); p.appendChild(it); return;
+    }
+    s.appendChild(small); it.appendChild(s); p.appendChild(it);
+  });
+}
+async function olvidar(d){
+  mapa.datos = mapa.datos.filter(x => x !== d);
+  try{ const m = await api("/api/memoria/borrar", {id: d.id}); if(m && Array.isArray(m.datos)) mapa = m; }
+  catch(e){ const b = LS.get("borrados", []); b.push(d.texto); LS.set("borrados", b); }   // se borrará en el PC al conectar
+  if(!enPC) LS.set("mapa", mapa);
+  abrir(abierta);
+}
+
+$("volver").onclick = () => { if(enPC) window.close(); else if(history.length > 1) history.back(); else location.href = "./"; };
+$("recargar").onclick = cargar;
+dibujar(); cargar(); abrir("persona");
+}
+</script></body></html>
