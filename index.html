@@ -12,10 +12,18 @@
  body{margin:0;background:radial-gradient(ellipse at 50% 15%,rgba(20,90,130,.45),transparent 60%),#02060b;
       color:#cdefff;font-family:'Rajdhani',system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
  header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 0}
- h1{margin:0;letter-spacing:7px;font:800 20px 'Orbitron',sans-serif;color:var(--c);text-shadow:0 0 12px var(--c)}
- .ic{background:none;border:1px solid var(--dim);color:var(--c);font-size:20px;width:44px;height:44px}
- #reactor{width:150px;height:150px;margin:2px auto 0;display:block;cursor:pointer}
- #estado{text-align:center;font:600 11px 'Orbitron',sans-serif;letter-spacing:5px;color:var(--c);min-height:16px}
+ .ic{background:none;border:none;color:var(--c);font-size:22px;width:46px;height:46px;opacity:.75;padding:0}
+ main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 22px;min-height:0}
+ #reactor{width:min(68vw,40vh);height:min(68vw,40vh);display:block;cursor:pointer;-webkit-tap-highlight-color:transparent}
+ #estado{text-align:center;font:600 11px 'Orbitron',sans-serif;letter-spacing:5px;color:var(--c);min-height:16px;margin-top:6px}
+ #acc{color:#6c97ad;font-size:14px;min-height:20px;margin-top:4px;text-align:center}
+ #oido{color:#ffd59a;font-size:18px;text-align:center;min-height:24px;margin-top:10px}
+ #sub{font-size:20px;line-height:1.35;text-align:center;max-height:28vh;overflow-y:auto;margin-top:8px;white-space:pre-wrap}
+ #enlaces{text-align:center;margin-top:6px}
+ #pie{display:flex;align-items:center;justify-content:space-between;padding:0 14px 16px;color:#4f7f96;font-size:14px}
+ #historial{position:fixed;inset:0;background:rgba(2,6,11,.97);display:none;flex-direction:column;z-index:4}
+ #historial.ver{display:flex}
+ #historial header h2{margin:0;font:800 15px 'Orbitron',sans-serif;letter-spacing:4px;color:var(--c)}
  #chat{flex:1;overflow-y:auto;padding:10px 12px}
  .m{max-width:88%;margin:8px 0;padding:10px 14px;line-height:1.4;font-size:17px;white-space:pre-wrap}
  .tu{margin-left:auto;background:rgba(255,174,61,.12);border:1px solid rgba(255,174,61,.4);color:#ffe2b8}
@@ -23,14 +31,12 @@
  .acc{display:inline-block;margin:4px 6px 0 0;padding:8px 12px;border:1px solid var(--c);color:var(--c);
       text-decoration:none;font-size:15px;background:rgba(79,216,255,.1)}
  .chip{font-size:13px;color:#6c97ad;margin:2px 0}
- form{display:flex;gap:8px;padding:10px 12px 14px}
+ form{display:none;gap:8px;padding:0 12px 14px}
+ form.ver{display:flex}
  input,select{font-size:17px;padding:13px;border:1px solid var(--dim);background:#06121c;color:#e6f7ff;font-family:inherit;outline:none;width:100%}
  input:focus{border-color:var(--c)}
  form input{flex:1}
  button{font-size:18px;border:1px solid var(--c);padding:0 16px;background:rgba(79,216,255,.15);color:var(--c);font-family:inherit;min-height:48px}
- #mic{width:56px;font-size:22px}
- #mic.on{border-color:#ff4d5e;color:#ff4d5e;background:rgba(255,77,94,.2);animation:lat 1s infinite}
- @keyframes lat{50%{box-shadow:0 0 18px #ff4d5e}}
  #ajustes{position:fixed;inset:0;background:rgba(2,6,11,.97);padding:20px;overflow-y:auto;display:none;z-index:5}
  #ajustes.ver{display:block}
  #ajustes h2{font:800 16px 'Orbitron',sans-serif;letter-spacing:4px;color:var(--c)}
@@ -42,15 +48,26 @@
  #pcind{font-size:20px;margin-right:6px;opacity:.35;filter:grayscale(1)}
  #pcind.on{opacity:1;filter:drop-shadow(0 0 6px #3ddc97)}
 </style></head><body>
-<header><h1>J.A.R.V.I.S.</h1><span><span id="pcind" title="Ordenador" hidden>🖥</span><button class="ic" id="bvoz" title="Voz">🔊</button> <button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
-<canvas id="reactor" title="Toque para callar"></canvas>
-<div id="estado">EN ESPERA</div>
-<div id="chat"></div>
+<header><span><span id="pcind" title="Ordenador" hidden>🖥</span></span>
+ <span><button class="ic" id="bhist" title="Conversación">💬</button><button class="ic" id="bvoz" title="Voz">🔊</button><button class="ic" id="bajustes" title="Ajustes">⚙</button></span></header>
+<main>
+ <canvas id="reactor" title="Toque para hablar"></canvas>
+ <div id="estado">EN ESPERA</div>
+ <div id="acc"></div>
+ <div id="oido"></div>
+ <div id="sub"></div>
+ <div id="enlaces"></div>
+</main>
+<div id="pie"><span id="pista">Toque el reactor para hablar</span><button class="ic" id="bteclado" title="Escribir">⌨</button></div>
 <form id="f">
- <button type="button" id="mic" title="Hablar">🎤</button>
- <input id="t" placeholder="Hable, señor..." autocomplete="off">
+ <input id="t" placeholder="Escriba, señor..." autocomplete="off">
  <button>➤</button>
 </form>
+
+<div id="historial">
+ <header><h2>CONVERSACIÓN</h2><button class="ic" id="bcerrarh" title="Cerrar">✕</button></header>
+ <div id="chat"></div>
+</div>
 
 <div id="ajustes">
  <h2>AJUSTES</h2>
@@ -63,6 +80,7 @@
  <label for="atrato">Cómo debe llamarle</label>
  <input id="atrato" placeholder="señor">
  <label><input type="checkbox" id="aescuchar" style="width:auto"> Escuchar nada más abrir (como Siri)</label>
+ <p>Voz: con el ordenador encendido hablo con la misma voz que en el PC. Con el PC apagado uso la voz del teléfono.</p>
  <label>Ordenador</label>
  <p id="apcestado">Sin vincular.</p>
  <p>Para vincularlo, escanee con la cámara el QR que aparece en la pantalla de JARVIS del PC.
@@ -108,42 +126,78 @@ function pintar(txt, cls, enlaces){
   });
   chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
 }
+// En pantalla solo el reactor y la última respuesta; la conversación completa está en 💬
+function mostrar(txt, enlaces){
+  $("sub").textContent = txt || ""; const caja = $("enlaces"); caja.innerHTML = "";
+  (enlaces || []).forEach(([texto, url]) => { const a = document.createElement("a"); a.className = "acc"; a.href = url;
+    a.target = "_blank"; a.rel = "noopener"; a.textContent = texto; caja.appendChild(a); });
+}
 function burbuja(txt, cls, enlaces){ pintar(txt, cls, enlaces); vista.push([txt, cls, enlaces || []]);
-  vista = vista.slice(-60); LS.set("vista", vista); }
+  vista = vista.slice(-60); LS.set("vista", vista);
+  if(cls === "j") mostrar(txt, enlaces); else $("oido").textContent = "«" + txt + "»"; }
 function chip(txt){ const d = document.createElement("div"); d.className = "chip"; d.textContent = "⚙ " + txt;
-  chat.appendChild(d); chat.scrollTop = chat.scrollHeight; }
+  chat.appendChild(d); chat.scrollTop = chat.scrollHeight; $("acc").textContent = "⚙ " + txt; }
 function ponerEstado(e){ estado = e; $("estado").textContent =
-  {reposo:"EN ESPERA", procesando:"PROCESANDO", escuchando:"ESCUCHANDO", hablando:"HABLANDO"}[e]; }
+  {reposo:"EN ESPERA", procesando:"PROCESANDO", escuchando:"ESCUCHANDO", hablando:"HABLANDO"}[e];
+  $("pista").textContent = {reposo:"Toque el reactor para hablar", escuchando:"Le escucho... (toque para parar)",
+    procesando:"Un momento...", hablando:"Toque el reactor para callarme"}[e]; }
 vista.forEach(([a, b, c]) => pintar(a, b, c));
 $("bvoz").textContent = vozOn ? "🔊" : "🔇";
 
 // ================== voz ==================
-function vozEs(){ const vs = speechSynthesis.getVoices();
-  return vs.find(v => v.lang === "es-ES" && /male|hombre|pablo|alvaro|jorge/i.test(v.name))
-      || vs.find(v => v.lang === "es-ES") || vs.find(v => v.lang.startsWith("es")); }
-function hablar(txt){
-  if(!vozOn || !("speechSynthesis" in window)) return;
+// Con el PC conectado suena la MISMA voz que en el ordenador (Álvaro, de Microsoft): el PC genera el audio.
+// Con el PC apagado, la mejor voz en español del teléfono.
+let audio = null;
+function vozEs(){ const vs = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-").startsWith("es"));
+  const es = vs.filter(v => /es-ES/i.test(v.lang.replace("_", "-")));
+  return es.find(v => !v.localService) || es[0] || vs[0]; }   // las voces "de red" suenan más naturales
+function hablarLocal(txt){
+  if(!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(txt); u.lang = "es-ES"; u.rate = 1.05; u.pitch = .9;
+  const u = new SpeechSynthesisUtterance(txt); u.lang = "es-ES"; u.rate = 1.0; u.pitch = 1.0;
   const v = vozEs(); if(v) u.voice = v;
   u.onstart = () => ponerEstado("hablando"); u.onend = () => estado === "hablando" && ponerEstado("reposo");
   speechSynthesis.speak(u);
 }
-function callar(){ try{ speechSynthesis.cancel(); }catch(e){} if(estado === "hablando") ponerEstado("reposo"); }
+function hablar(txt){
+  if(!vozOn || !txt) return;
+  callar();
+  if(!PC.herramientas) return hablarLocal(txt);
+  const a = audio = new Audio(PC.url("/api/voz") + "&t=" + encodeURIComponent(txt.slice(0, 1500)));
+  let empezado = false;
+  const plan_b = () => { if(empezado || audio !== a) return; empezado = true; audio = null; a.pause(); hablarLocal(txt); };
+  const reloj = setTimeout(plan_b, 7000);          // si el PC tarda demasiado, habla el móvil
+  a.onplaying = () => { empezado = true; clearTimeout(reloj); ponerEstado("hablando"); };
+  a.onended = () => { if(audio === a){ audio = null; if(estado === "hablando") ponerEstado("reposo"); } };
+  a.onerror = () => { clearTimeout(reloj); plan_b(); };
+  a.play().catch(() => { clearTimeout(reloj); plan_b(); });
+}
+function callar(){
+  if(audio){ const a = audio; audio = null; a.pause(); a.removeAttribute("src"); }
+  try{ speechSynthesis.cancel(); }catch(e){}
+  if(estado === "hablando") ponerEstado("reposo");
+}
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const mic = $("mic");
-if(!SR) mic.hidden = true;
-mic.onclick = () => {
+let rec = null;
+function escuchar(){
+  if(!SR){ $("f").classList.add("ver"); t.focus(); return; }
   callar();
-  const r = new SR(); r.lang = "es-ES"; r.interimResults = true;
-  mic.classList.add("on"); ponerEstado("escuchando");
-  r.onresult = e => { const res = e.results[e.results.length - 1]; t.value = res[0].transcript;
-    if(res.isFinal) enviar(t.value); };
-  r.onerror = e => { if(e.error === "not-allowed") burbuja("Necesito permiso para usar el micrófono, " + cfg().trato + ".", "j"); };
-  r.onend = () => { mic.classList.remove("on"); if(estado === "escuchando") ponerEstado("reposo"); };
+  const r = rec = new SR(); r.lang = "es-ES"; r.interimResults = true;
+  ponerEstado("escuchando"); $("oido").textContent = ""; $("acc").textContent = "";
+  r.onresult = e => { const res = e.results[e.results.length - 1]; $("oido").textContent = res[0].transcript;
+    if(res.isFinal){ r.onend = null; rec = null; enviar(res[0].transcript); } };
+  r.onerror = e => { if(e.error === "not-allowed") mostrar("Necesito permiso para usar el micrófono, " + cfg().trato + "."); };
+  r.onend = () => { rec = null; if(estado === "escuchando") ponerEstado("reposo"); };
   r.start();
-};
+}
+// El reactor es el botón: tocar = hablar · tocar mientras habla = callar · tocar mientras escucha = parar
+function tocarReactor(){
+  if(estado === "hablando") return callar();
+  if(estado === "escuchando"){ if(rec) rec.stop(); return; }
+  if(estado === "procesando") return;
+  escuchar();
+}
 
 // ================== herramientas (se ejecutan en el móvil) ==================
 const WMO = {0:"despejado",1:"casi despejado",2:"parcialmente nublado",3:"nublado",45:"niebla",48:"niebla helada",
@@ -399,7 +453,7 @@ async function responder(texto){
 let ocupado = false;
 async function enviar(texto){
   texto = texto.trim(); if(!texto || ocupado) return;
-  t.value = ""; burbuja(texto, "tu"); callar();
+  t.value = ""; mostrar(""); $("acc").textContent = ""; burbuja(texto, "tu"); callar();
   if(!cfg().clave){ burbuja("Necesito mi clave de Gemini para pensar, " + cfg().trato + ". Toque ⚙ y péguela.", "j"); return; }
   ocupado = true; ponerEstado("procesando");
   try{
@@ -416,7 +470,10 @@ async function enviar(texto){
   ocupado = false;
 }
 
-$("f").onsubmit = e => { e.preventDefault(); enviar(t.value); };
+$("f").onsubmit = e => { e.preventDefault(); enviar(t.value); $("f").classList.remove("ver"); t.blur(); };
+$("bteclado").onclick = () => { const f = $("f"); f.classList.toggle("ver"); if(f.classList.contains("ver")) t.focus(); };
+$("bhist").onclick = () => { $("historial").classList.add("ver"); chat.scrollTop = chat.scrollHeight; };
+$("bcerrarh").onclick = () => $("historial").classList.remove("ver");
 $("bvoz").onclick = () => { vozOn = !vozOn; LS.set("voz", vozOn); $("bvoz").textContent = vozOn ? "🔊" : "🔇"; if(!vozOn) callar(); };
 
 // ================== ajustes ==================
@@ -438,7 +495,8 @@ $("aguardar").onclick = () => {
 };
 $("adesvincular").onclick = () => { LS.set("pcurl", ""); LS.set("pck", ""); PC.herramientas = null; pintarPC();
   $("apcestado").textContent = "Sin vincular."; };
-$("aborrar").onclick = () => { historial = []; vista = []; LS.set("historial", []); LS.set("vista", []); chat.innerHTML = ""; };
+$("aborrar").onclick = () => { historial = []; vista = []; LS.set("historial", []); LS.set("vista", []); chat.innerHTML = "";
+  mostrar(""); $("oido").textContent = ""; };
 $("aolvidar").onclick = () => { memoria = []; LS.set("memoria", []); $("amemoria").textContent = "Memoria vacía."; };
 
 PC.comprobar(true);
@@ -446,10 +504,10 @@ document.addEventListener("visibilitychange", () => { if(!document.hidden){ PC.c
 
 if(LS.get("pcvinculado", false)){
   LS.set("pcvinculado", false);
-  pintar("Ordenador vinculado, " + cfg().trato + ". Cuando esté encendido podré manejarlo desde aquí.", "j");
+  mostrar("Ordenador vinculado, " + cfg().trato + ". Cuando esté encendido podré manejarlo desde aquí.");
 }
 if(!cfg().clave && !vista.length){
-  pintar("Bienvenido, " + cfg().trato + ". Para empezar, toque ⚙ y pegue su clave gratuita de Gemini.", "j");
+  mostrar("Bienvenido, " + cfg().trato + ". Para empezar, toque ⚙ y pegue su clave gratuita de Gemini.");
 }
 
 // Como Siri: al abrir la app empieza a escuchar (si el micrófono ya tiene permiso)
@@ -457,14 +515,14 @@ async function escucharAlAbrir(){
   if(!SR || !cfg().escuchar || !cfg().clave || ocupado || estado !== "reposo") return;
   try{
     const p = await navigator.permissions.query({name: "microphone"});
-    if(p.state === "granted") mic.onclick();
+    if(p.state === "granted") escuchar();
   }catch(e){}
 }
 setTimeout(escucharAlAbrir, 400);
 
 // ================== reactor ==================
 const cv = $("reactor"), ctx = cv.getContext("2d"); let e = .3, g = 0;
-cv.onclick = callar;
+cv.onclick = tocarReactor;
 (function dib(now){
   const S = cv.width = cv.clientWidth * devicePixelRatio; cv.height = S; const c = S / 2, R = S * .45, tt = now / 1000;
   const obj = estado === "procesando" ? .85 : estado === "hablando" ? .6 + Math.sin(tt * 9) * .25 :

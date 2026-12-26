@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono: así abre al instante y funciona aunque el PC esté apagado.
 // Las preguntas van siempre a Google por internet; las órdenes al PC, solo si está encendido.
-const CACHE = "jarvis-v4";
+const CACHE = "jarvis-v5";
 const ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "icono-192.png", "icono-512.png"];
 
 self.addEventListener("install", e => {
